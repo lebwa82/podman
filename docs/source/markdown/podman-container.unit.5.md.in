@@ -448,8 +448,13 @@ DefaultDependencies=false
 
 By default, the container is named `systemd-<unitname>`. Use `ContainerName=` to override.
 
-Avoid using systemd specifiers like `%N` in resource names—they break inter-resource linking.
-The exception is `%N` in `Pod=`, which Quadlet expands while generating the unit.
+Quadlet expands `%N` in `Pod=%N.pod` to the generated container service name
+without the `.service` suffix. Quadlet also expands `%N` in the instance part of
+an explicit reference such as `Volume=data@%N-config.volume:/config` when the
+consuming service name is known during generation.
+
+For specifiers in resource names such as `VolumeName=`, see
+[Setting resource names](podman-systemd.unit.5.md#setting-resource-names).
 
 # TEMPLATE UNITS
 

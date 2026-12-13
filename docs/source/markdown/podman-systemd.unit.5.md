@@ -360,8 +360,12 @@ Image=registry.fedoraproject.org/fedora:41
 Quadlet units allow setting the names of the created resources
 (e.g. `VolumeName` for `.volume` units or `PodName` for `.pod` units).
 
-Note that using systemd specifiers that reference the generated service unit (e.g. `$N`)
-breaks Quadlet's ability to link between resources as they are translated differently in each service
+For explicit template instances, Quadlet resolves supported specifiers in the
+resource name using the service that creates the resource. See
+[Referencing other template Quadlets](#referencing-other-template-quadlets).
+When both units use the same instance, `%i` has the same value in both services.
+In other references, service-specific specifiers may expand differently in each
+service.
 
 ## Container units [Container]
 
@@ -1112,7 +1116,10 @@ If `SOURCE-VOLUME` starts with `.`, Quadlet resolves the path relative to the lo
 
 Special case:
 
-* If `SOURCE-VOLUME` ends with `.volume`, a Podman named volume called `systemd-$name` is used as the source, and the generated systemd service contains a dependency on the `$name-volume.service`. Note that the corresponding `.volume` file must exist.
+* If `SOURCE-VOLUME` ends with `.volume`, Quadlet uses the volume name from the
+  referenced unit and adds a dependency on its generated service. For an
+  explicit instance such as `data@blue.volume`, Quadlet looks for that unit first
+  and falls back to `data@.volume` if the instance file is absent.
 
 This key can be listed multiple times.
 
