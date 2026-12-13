@@ -285,3 +285,16 @@ func TestGenerateInstanceName(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceNamePreservesEscapedSpecifiers(t *testing.T) {
+	info := resolvedUnitInfo("store@blue", "%%i-%i-%%H")
+	require.Equal(t, "%%i-blue-%%H", info.ResourceName)
+}
+
+func TestExpandedReferenceRejectsUnknownProducerSpecifier(t *testing.T) {
+	units := map[string]*UnitInfo{
+		"data@worker-cache.volume": {ServiceName: "shared-volume@cache", ResourceName: "%P-%i"},
+	}
+	_, err := lookupUnitRef("data@%N-cache.volume", "worker.service", units, true)
+	require.ErrorContains(t, err, "cannot resolve resource name")
+}

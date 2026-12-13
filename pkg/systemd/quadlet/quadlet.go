@@ -2003,22 +2003,24 @@ func handleLogOpt(unitFile *parser.UnitFile, groupName string, podman *PodmanCmd
 // lookupUnitRef preserves existing file references and falls back to a template
 // only when the caller names a specific instance.
 func lookupUnitRef(source, consumer string, units map[string]*UnitInfo, needResource bool) (*UnitInfo, error) {
-	if info := units[source]; info != nil {
-		return info, nil
-	}
+	info := units[source]
 	ext := filepath.Ext(source)
 	prefix, instance, ok := strings.Cut(strings.TrimSuffix(source, ext), "@")
 	if !ok || prefix == "" || instance == "" {
-		return nil, nil
+		return info, nil
 	}
-	if strings.Contains(instance, "%N") && !IsTemplateUnitFileName(consumer) {
+	if info == nil && strings.Contains(instance, "%N") && !IsTemplateUnitFileName(consumer) {
 		instance = strings.ReplaceAll(instance, "%N", strings.TrimSuffix(consumer, ".service"))
-		if info := units[prefix+"@"+instance+ext]; info != nil {
-			if needResource && strings.Contains(info.ResourceName, "%") {
-				return resolvedUnitInfo(info.ServiceName, info.ResourceName, source)
-			}
-			return info, nil
+		info = units[prefix+"@"+instance+ext]
+		if info != nil && needResource && !templateResourceName.MatchString(info.ResourceName) {
+			return nil, fmt.Errorf("cannot resolve resource name %q for %s", info.ResourceName, source)
 		}
+	}
+	if info != nil {
+		if needResource && strings.Contains(info.ResourceName, "%") && !IsTemplateUnitFileName(info.ServiceFileName()) {
+			return resolvedUnitInfo(info.ServiceName, info.ResourceName), nil
+		}
+		return info, nil
 	}
 	template := units[prefix+"@"+ext]
 	if template == nil {
@@ -2041,17 +2043,17 @@ func lookupUnitRef(source, consumer string, units map[string]*UnitInfo, needReso
 	if template.containerTemplateName != "" {
 		name = template.containerTemplateName
 	}
-	return resolvedUnitInfo(service, name, source)
-}
-
-// Resolve resource-name specifiers in the service that creates the resource.
-func resolvedUnitInfo(service, name, source string) (*UnitInfo, error) {
 	if !templateResourceName.MatchString(name) {
 		return nil, fmt.Errorf("cannot resolve resource name %q for %s", name, source)
 	}
+	return resolvedUnitInfo(service, name), nil
+}
+
+// Resolve producer specifiers and keep %% escaped for systemd to expand in the consumer.
+func resolvedUnitInfo(service, name string) *UnitInfo {
 	prefix, instance, _ := strings.Cut(service, "@")
 	name = strings.NewReplacer("%%", "%%", "%i", instance, "%p", prefix, "%N", service).Replace(name)
-	return &UnitInfo{ServiceName: service, ResourceName: name}, nil
+	return &UnitInfo{ServiceName: service, ResourceName: name}
 }
 
 func handleStorageSource(quadletUnitFile, serviceUnitFile *parser.UnitFile, source string, unitsInfoMap map[string]*UnitInfo, checkImage bool) (string, error) {
@@ -2382,8 +2384,8 @@ func handlePod(quadletUnitFile, serviceUnitFile *parser.UnitFile, groupName stri
 		// This creates corresponding Wants=/Before= statements in the pod service.
 		// Do not add this for template units as dependency cannot be created for them.
 		if !IsTemplateUnitFileName(quadletUnitFile.Filename) && quadletUnitFile.LookupBooleanWithDefault(groupName, KeyStartWithPod, true) {
-			if podInfo == unitsInfoMap[pod] {
-				podInfo.ContainersToStart = append(podInfo.ContainersToStart, serviceUnitFile.Filename)
+			if exact := unitsInfoMap[pod]; exact != nil {
+				exact.ContainersToStart = append(exact.ContainersToStart, serviceUnitFile.Filename)
 			} else {
 				serviceUnitFile.Add(InstallGroup, "WantedBy", podServiceName)
 			}
