@@ -199,6 +199,11 @@ func doExpansionTest(t *testing.T, mapping func(string) string) {
 			expected: "$VAR_A",
 		},
 		{
+			name:     "non-ASCII text after an operator is preserved",
+			input:    "$я$(VAR_A)",
+			expected: "$яA",
+		},
+		{
 			name:     "undefined vars are passed through",
 			input:    "$(VAR_DNE)",
 			expected: "$(VAR_DNE)",

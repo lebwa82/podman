@@ -96,9 +96,7 @@ func tryReadVariableName(input string) (string, bool, int) {
 		// Incomplete reference; return it.
 		return string(operator) + string(referenceOpener), false, 1
 	default:
-		// Not the beginning of an expression, ie, an operator
-		// that doesn't begin an expression.  Return the operator
-		// and the first rune in the string.
-		return (string(operator) + string(input[0])), false, 1
+		// Leave the following bytes untouched, including multi-byte characters.
+		return string(operator), false, 0
 	}
 }

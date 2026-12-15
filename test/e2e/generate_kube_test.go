@@ -1475,6 +1475,18 @@ USER test1`
 		Expect(pod.Spec.Containers[0].Env).To(HaveLen(2))
 	})
 
+	It("preserves literal dollar signs in environment values through kube play", func() {
+		const value = "a$$b:$(NAME):$$(NAME):$"
+		outputFile := filepath.Join(podmanTest.TempDir, "pod.yaml")
+		podmanTest.PodmanExitCleanly("create", "--name", "literal", "-e", "NAME=expanded", "-e", "VALUE="+value, CITEST_IMAGE, "top")
+		podmanTest.PodmanExitCleanly("kube", "generate", "-f", outputFile, "literal")
+		podmanTest.PodmanExitCleanly("rm", "literal")
+
+		podmanTest.PodmanExitCleanly("kube", "play", "--start=false", outputFile)
+		inspect := podmanTest.InspectContainer("literal-pod-literal")
+		Expect(inspect[0].Config.Env).To(ContainElement("VALUE=" + value))
+	})
+
 	It("omit secret if empty", func() {
 		dir := GinkgoT().TempDir()
 

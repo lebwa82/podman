@@ -442,6 +442,43 @@ func TestEnvVarsFrom(t *testing.T) {
 	}
 }
 
+func TestContainerEnvExpansion(t *testing.T) {
+	db := v1.LocalObjectReference{Name: "db"}
+	opts := &CtrSpecGenOptions{
+		ConfigMaps: []v1.ConfigMap{{
+			ObjectMeta: v12.ObjectMeta{Name: db.Name},
+			Data:       map[string]string{"DB_HOST": "postgres", "TEMPLATE": "$(DB_HOST)"},
+		}},
+		Container: v1.Container{
+			EnvFrom: []v1.EnvFromSource{{
+				ConfigMapRef: &v1.ConfigMapEnvSource{LocalObjectReference: db},
+			}},
+			Env: []v1.EnvVar{
+				{Name: "EARLY", Value: "$(DB_PORT) $(UNKNOWN) $(IMAGE_ONLY)"},
+				{Name: "DB_PORT", Value: "5432"},
+				{Name: "URL", Value: "postgres://$(DB_HOST):$(DB_PORT)"},
+				{Name: "RAW", ValueFrom: &v1.EnvVarSource{
+					ConfigMapKeyRef: &v1.ConfigMapKeySelector{LocalObjectReference: db, Key: "TEMPLATE"},
+				}},
+				{Name: "LITERAL", Value: "$(RAW) $$(DB_PORT)"},
+			},
+		},
+	}
+
+	envs, err := containerEnvs([]string{"IMAGE_ONLY=default", "DB_HOST=localhost"}, opts)
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"IMAGE_ONLY": "default",
+		"DB_HOST":    "postgres",
+		"TEMPLATE":   "$(DB_HOST)",
+		"EARLY":      "$(DB_PORT) $(UNKNOWN) $(IMAGE_ONLY)",
+		"DB_PORT":    "5432",
+		"URL":        "postgres://postgres:5432",
+		"RAW":        "$(DB_HOST)",
+		"LITERAL":    "$(DB_HOST) $(DB_PORT)",
+	}, envs)
+}
+
 func TestEnvVarValue(t *testing.T) {
 	d := t.TempDir()
 	secretsManager := createSecrets(t, d)

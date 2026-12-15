@@ -1194,9 +1194,10 @@ func libpodEnvVarsToKubeEnvVars(envs []string, imageEnvs []string) ([]v1.EnvVar,
 		if imageMap[envName] == envValue {
 			continue
 		}
+		// Escape literal dollar signs so kube play preserves the container's value.
 		ev := v1.EnvVar{
 			Name:  envName,
-			Value: envValue,
+			Value: strings.ReplaceAll(envValue, "$", "$$"),
 		}
 		envVars = append(envVars, ev)
 	}

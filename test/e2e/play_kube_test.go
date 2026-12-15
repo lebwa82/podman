@@ -3346,6 +3346,28 @@ spec:
 		Expect(inspect.OutputToString()).To(ContainSubstring(`FOO=foo`))
 	})
 
+	It("expands environment variables from a secret and earlier env entries", func() {
+		createSecret(podmanTest, "foo", defaultSecret)
+		pod := getPod(withCtr(getCtr(
+			withCmd([]string{"printenv"}),
+			withArg([]string{"URL"}),
+			withEnv("POSTGRES_USER", "", "secret", "foo", "FOO", false),
+			withEnv("DB_HOST", "postgres", "", "", "", false),
+			withEnv("DB_PORT", `"5432"`, "", "", "", false),
+			withEnv("URL", "postgres://$(POSTGRES_USER)@$(DB_HOST):$(DB_PORT)", "", "", "", false),
+		)))
+		Expect(generateKubeYaml("pod", pod, kubeYaml)).To(Succeed())
+		podmanTest.PodmanExitCleanly("kube", "play", "--network=none", kubeYaml)
+
+		const want = "postgres://foo@postgres:5432"
+		name := getCtrNameInPod(pod)
+		podmanTest.PodmanExitCleanly("wait", name)
+		inspect := podmanTest.InspectContainer(name)
+		Expect(inspect[0].Config.Env).To(ContainElement("URL=" + want))
+		logs := podmanTest.PodmanExitCleanly("logs", name)
+		Expect(logs.OutputToString()).To(Equal(want))
+	})
+
 	It("test required env value from missing secret", func() {
 		pod := getPod(withCtr(getCtr(withEnv("FOO", "", "secret", "foo", "FOO", false))))
 		err = generateKubeYaml("pod", pod, kubeYaml)

@@ -120,6 +120,12 @@ spec:
 To enable sharing host devices, analogous to using the `--device` flag Podman
 kube supports a custom CDI selector: `podman.io/device=<host device path>`.
 
+`Environment variable expansion`
+
+In an `env` entry's `value`, Podman expands `$(NAME)` using variables from `envFrom` and earlier `env` entries, including those set by `valueFrom`.
+For example, if `DB_HOST` is `postgres` and `DB_PORT` is `5432`, `postgres://$(DB_HOST):$(DB_PORT)` becomes `postgres://postgres:5432`.
+References to undefined variables stay unchanged. A double dollar sign (`$$`) becomes a single `$`, so `$$(NAME)` produces a literal `$(NAME)`.
+
 `Kubernetes ConfigMap`
 
 Kubernetes ConfigMap can be referred to as a source of environment variables or volumes in Pods or Deployments.

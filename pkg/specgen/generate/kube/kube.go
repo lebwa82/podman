@@ -30,6 +30,7 @@ import (
 	"go.podman.io/common/pkg/secrets"
 	"go.podman.io/image/v5/manifest"
 	itypes "go.podman.io/image/v5/types"
+	"go.podman.io/podman/v6/internal/expansion"
 	"go.podman.io/podman/v6/libpod"
 	"go.podman.io/podman/v6/libpod/define"
 	ann "go.podman.io/podman/v6/pkg/annotations"
@@ -490,35 +491,10 @@ func ToSpecGen(ctx context.Context, opts *CtrSpecGenOptions) (*specgen.SpecGener
 
 	s.Annotations[define.KubeHealthCheckAnnotation] = "true"
 
-	// Environment Variables
-	envs, err := generate.ParseImageEnvs(imageData.Config.Env)
+	s.Env, err = containerEnvs(imageData.Config.Env, opts)
 	if err != nil {
 		return nil, err
 	}
-
-	// Process envFrom first (lower precedence)
-	for _, envFrom := range opts.Container.EnvFrom {
-		cmEnvs, err := envVarsFrom(envFrom, opts)
-		if err != nil {
-			return nil, err
-		}
-
-		maps.Copy(envs, cmEnvs)
-	}
-
-	// Process env second (higher precedence, overrides envFrom)
-	for _, env := range opts.Container.Env {
-		value, err := envVarValue(env, opts)
-		if err != nil {
-			return nil, err
-		}
-
-		// Only set the env if the value is not nil
-		if value != nil {
-			envs[env.Name] = *value
-		}
-	}
-	s.Env = envs
 
 	for _, volume := range opts.Container.VolumeMounts {
 		volumeSource, exists := opts.Volumes[volume.Name]
@@ -1127,6 +1103,42 @@ func k8sSecretFromSecretManager(name string, secretsManager *secrets.SecretsMana
 	}
 
 	return secrets, nil
+}
+
+func containerEnvs(imageEnvs []string, opts *CtrSpecGenOptions) (map[string]string, error) {
+	defaults, err := generate.ParseImageEnvs(imageEnvs)
+	if err != nil {
+		return nil, err
+	}
+
+	// Only envFrom and earlier env entries are visible during expansion.
+	envs := make(map[string]string, len(opts.Container.Env))
+	for _, envFrom := range opts.Container.EnvFrom {
+		cmEnvs, err := envVarsFrom(envFrom, opts)
+		if err != nil {
+			return nil, err
+		}
+
+		maps.Copy(envs, cmEnvs)
+	}
+
+	mapping := expansion.MappingFuncFor(envs)
+	for _, env := range opts.Container.Env {
+		if env.ValueFrom == nil {
+			env.Value = expansion.Expand(env.Value, mapping)
+		}
+		value, err := envVarValue(env, opts)
+		if err != nil {
+			return nil, err
+		}
+
+		if value != nil {
+			envs[env.Name] = *value
+		}
+	}
+
+	maps.Copy(defaults, envs)
+	return defaults, nil
 }
 
 // envVarsFrom returns all key-value pairs as env vars from a configMap or secret that matches the envFrom setting of a container
